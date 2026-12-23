@@ -6,9 +6,11 @@ import {
   clearSession,
   deleteEventApi,
   fetchEventsAndVenues,
+  fetchMeApi,
   fetchMyBookingsApi,
   getSession,
   restoreDemoEvent,
+  setUnauthorizedHandler,
 } from './lib/api';
 import { Navbar } from './components/Navbar';
 import { HeroSection } from './components/HeroSection';
@@ -24,6 +26,7 @@ import { PaymentModal } from './components/PaymentModal';
 import { AuthModal } from './components/AuthModal';
 import { MyTicketsDrawer } from './components/MyTicketsDrawer';
 import { AdminEventModal } from './components/AdminEventModal';
+import { AdminBookingsDrawer } from './components/AdminBookingsDrawer';
 import { ConfirmDialog } from './components/ConfirmDialog';
 
 const THEME_KEY = 'eb_theme_v1';
@@ -64,6 +67,7 @@ export default function App() {
 
   // Admin modals
   const [adminEventModalOpen, setAdminEventModalOpen] = useState(false);
+  const [adminBookingsOpen, setAdminBookingsOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<EventItem | null>(null);
   const [confirmDeleteEvent, setConfirmDeleteEvent] = useState<EventItem | null>(null);
   const [confirmCancelBooking, setConfirmCancelBooking] = useState<Booking | null>(null);
@@ -104,6 +108,27 @@ export default function App() {
       // ignore
     }
   }, [session]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      clearSession();
+      setSession(null);
+      setMyBookings([]);
+      setTicketsOpen(false);
+      setAdminBookingsOpen(false);
+      toast.warning('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại');
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
+  useEffect(() => {
+    if (!session || isDemoMode) return;
+    fetchMeApi().catch(() => {
+      clearSession();
+      setSession(null);
+      setMyBookings([]);
+    });
+  }, []);
 
   useEffect(() => {
     loadData();
@@ -202,7 +227,9 @@ export default function App() {
     }
   };
 
-  const activeTicketCount = myBookings.filter((b) => b.status !== 'CANCELLED').length;
+  const activeTicketCount = myBookings.filter(
+    (b) => b.status === 'PENDING' || b.status === 'CONFIRMED'
+  ).length;
   const selectedEvent =
     selectedEventId !== null ? events.find((e) => e.id === selectedEventId) ?? null : null;
 
@@ -230,6 +257,7 @@ export default function App() {
           loadMyBookings();
           setTicketsOpen(true);
         }}
+        onOpenAdminBookings={() => setAdminBookingsOpen(true)}
       />
 
       <main>
@@ -360,6 +388,16 @@ export default function App() {
         venues={venues}
         onClose={() => setAdminEventModalOpen(false)}
         onSaved={loadData}
+      />
+
+      <AdminBookingsDrawer
+        open={adminBookingsOpen}
+        events={events}
+        onClose={() => setAdminBookingsOpen(false)}
+        onChanged={() => {
+          loadData();
+          loadMyBookings();
+        }}
       />
 
       <ConfirmDialog

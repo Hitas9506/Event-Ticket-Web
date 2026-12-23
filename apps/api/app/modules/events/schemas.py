@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from typing import Annotated
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 
 def _normalize_dt(value: datetime | str | None) -> datetime | None:
@@ -12,29 +13,29 @@ def _normalize_dt(value: datetime | str | None) -> datetime | None:
         try:
             dt = datetime.fromisoformat(cleaned)
         except ValueError as exc:
-            raise ValueError("Ngày giờ phải đúng định dạng ISO-8601 (VD: 2027-01-15T19:30:00)") from exc
+            raise ValueError("Ngày giờ phải đúng định dạng ISO-8601 (VD: 2027-01-15T19:30:00+07:00)") from exc
     elif isinstance(value, datetime):
         dt = value
     else:
         raise ValueError("Định dạng ngày giờ không hợp lệ")
 
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt
+        raise ValueError("Ngày giờ bắt buộc phải có múi giờ (VD: Z hoặc +07:00)")
+    return dt.astimezone(timezone.utc)
 
 
 class EventIn(BaseModel):
-    title: str = Field(min_length=1, max_length=255)
-    ticketPrice: float = Field(ge=0)
-    venueId: int | None = None
-    location: str = Field(default="", max_length=255)
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+    ticketPrice: float = Field(ge=0, le=9999999999.99)
+    venueId: int | None = Field(default=None, gt=0)
+    location: Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] = ""
     startAt: datetime | None = None
     endAt: datetime | None = None
-    totalTickets: int = Field(default=100, ge=0)
+    totalTickets: int = Field(default=100, ge=1)
     status: str = Field(default="OPEN", pattern="^(OPEN|CLOSED)$")
-    description: str = ""
-    imageUrl: str | None = None
-    category: str | None = None
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=10000)] = ""
+    imageUrl: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+    category: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = None
 
     @field_validator("startAt", "endAt", mode="before")
     @classmethod

@@ -11,6 +11,7 @@ interface NavbarProps {
   onOpenAuth: () => void;
   onLogout: () => void;
   onOpenMyTickets: () => void;
+  onOpenAdminBookings?: () => void;
 }
 
 export function Navbar({
@@ -21,6 +22,7 @@ export function Navbar({
   onOpenAuth,
   onLogout,
   onOpenMyTickets,
+  onOpenAdminBookings,
 }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -102,6 +104,16 @@ export function Navbar({
 
           {session ? (
             <div className="hidden items-center gap-2 sm:flex">
+              {session.user.role === 'ADMIN' && onOpenAdminBookings && (
+                <button
+                  type="button"
+                  onClick={onOpenAdminBookings}
+                  className="inline-flex h-9 items-center gap-2 rounded-xl border px-3 text-xs font-semibold transition-colors hover:bg-[var(--surface-elevated)]"
+                  style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}
+                >
+                  <span>Quản lý đơn</span>
+                </button>
+              )}
               <div
                 className="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm"
                 style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}

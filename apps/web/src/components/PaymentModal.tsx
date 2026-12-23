@@ -3,7 +3,7 @@ import { CheckCircle2, Clock, QrCode, X, XCircle } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
 import type { Payment, PaymentStatus } from '../types';
-import { fetchPaymentApi, fetchPaymentQrApi, isDemoMode, simulatePaymentWebhookApi } from '../lib/api';
+import { fetchPaymentApi, fetchPaymentQrApi, isDemoMode, reportTransferApi, simulatePaymentApi } from '../lib/api';
 import { formatVnd } from '../lib/format';
 
 interface PaymentModalProps {
@@ -25,17 +25,11 @@ export function PaymentModal({
 
   useEffect(() => {
     setPayment(initialPayment);
-    if (initialPayment) {
-      try {
-        setReportedTransfer(localStorage.getItem(`daChuyen-${initialPayment.id}`) === '1');
-      } catch {
-        setReportedTransfer(false);
-      }
-    }
+    setReportedTransfer(Boolean(initialPayment?.user_reported_transfer_at));
   }, [initialPayment]);
 
   useEffect(() => {
-    if (!payment || isDemoMode()) {
+    if (!payment || payment.status !== 'PENDING' || isDemoMode()) {
       setQrUrl(null);
       return;
     }
@@ -57,7 +51,7 @@ export function PaymentModal({
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [payment?.id]);
+  }, [payment?.id, payment?.status]);
 
   useEffect(() => {
     if (!payment || payment.status !== 'PENDING') return;
@@ -85,19 +79,20 @@ export function PaymentModal({
   const isPending = payment.status === 'PENDING';
   const showDemoSimulator = isAdmin || isDemoMode();
 
-  const handleUserTransferred = () => {
+  const handleUserTransferred = async () => {
     try {
-      localStorage.setItem(`daChuyen-${payment.id}`, '1');
-    } catch {
-      // ignore
+      const updated = await reportTransferApi(payment.id);
+      setPayment(updated);
+      setReportedTransfer(true);
+      toast.warning('Đã ghi nhận. Đang chờ bên thanh toán xác nhận đã nhận tiền.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Không thể ghi nhận thông báo chuyển khoản');
     }
-    setReportedTransfer(true);
-    toast.warning('Đã ghi nhận. Đang chờ bên thanh toán xác nhận đã nhận tiền.');
   };
 
   const handleSimulateBank = async (status: PaymentStatus) => {
     try {
-      const updated = await simulatePaymentWebhookApi(payment.id, status);
+      const updated = await simulatePaymentApi(payment.id, status);
       setPayment(updated);
       onStatusChanged(updated);
       if (status === 'SUCCESS') {
@@ -194,29 +189,31 @@ export function PaymentModal({
             </div>
 
             {/* QR Box */}
-            <div
-              className="flex flex-col items-center justify-center rounded-2xl border border-dashed p-5"
-              style={{ backgroundColor: '#FFFFFF', borderColor: 'var(--border-strong)' }}
-            >
-              {isDemoMode() ? (
-                <div className="flex flex-col items-center text-neutral-900">
-                  <QrCode className="h-40 w-40 stroke-[1.25]" />
-                  <span className="font-mono-num mt-2 text-xs font-semibold text-neutral-600">
-                    EVENTBOOKING | PAY{payment.id} | {Math.round(payment.amount)}VND
-                  </span>
-                </div>
-              ) : qrUrl ? (
-                <img
-                  src={qrUrl}
-                  alt="Mã QR thanh toán"
-                  className="h-48 w-48"
-                />
-              ) : (
-                <div className="flex h-48 w-48 items-center justify-center text-xs text-neutral-500">
-                  Đang tải mã QR…
-                </div>
-              )}
-            </div>
+            {isPending && (
+              <div
+                className="flex flex-col items-center justify-center rounded-2xl border border-dashed p-5"
+                style={{ backgroundColor: '#FFFFFF', borderColor: 'var(--border-strong)' }}
+              >
+                {isDemoMode() ? (
+                  <div className="flex flex-col items-center text-neutral-900">
+                    <QrCode className="h-40 w-40 stroke-[1.25]" />
+                    <span className="font-mono-num mt-2 text-xs font-semibold text-neutral-600">
+                      EVENTBOOKING | PAY{payment.id} | {Math.round(payment.amount)}VND
+                    </span>
+                  </div>
+                ) : qrUrl ? (
+                  <img
+                    src={qrUrl}
+                    alt="Mã QR thanh toán"
+                    className="h-48 w-48"
+                  />
+                ) : (
+                  <div className="flex h-48 w-48 items-center justify-center text-xs text-neutral-500">
+                    Đang tải mã QR…
+                  </div>
+                )}
+              </div>
+            )}
 
             <p className="text-center text-xs" style={{ color: 'var(--ink-muted)' }}>
               Quét mã bằng ứng dụng ngân hàng. Trạng thái sẽ tự động cập nhật khi nhận được tiền.

@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -27,7 +28,11 @@ def register(payload: RegisterRequest, db: Annotated[Session, Depends(get_db)]):
         role="USER",
     )
     db.add(user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email này đã được đăng ký") from exc
     db.refresh(user)
 
     token = create_access_token(user.id, user.role)

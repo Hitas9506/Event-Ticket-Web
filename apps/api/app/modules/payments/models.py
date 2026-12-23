@@ -20,6 +20,10 @@ class Payment(Base):
     payment_method: Mapped[str] = mapped_column(String(20), nullable=False, default="VIETQR")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="PENDING")
     idempotency_key: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
+    provider_tx_id: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
+    user_reported_transfer_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )
@@ -32,12 +36,16 @@ class PaymentAnomaly(Base):
     payment_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
     booking_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
     user_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    provider_tx_id: Mapped[str | None] = mapped_column(String(128), index=True, nullable=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=Decimal("0"))
     webhook_status: Mapped[str] = mapped_column(String(20), nullable=False)
     payment_status_at_time: Mapped[str] = mapped_column(String(20), nullable=False)
     booking_status_at_time: Mapped[str | None] = mapped_column(String(20), nullable=True)
     reason: Mapped[str] = mapped_column(String(120), nullable=False)
     resolved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    resolved_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolution_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )

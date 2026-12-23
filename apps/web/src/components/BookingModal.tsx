@@ -44,7 +44,8 @@ export function BookingModal({
 
   const isAdmin = session?.user.role === 'ADMIN';
   const venue = venues.find((v) => v.id === event.venueId);
-  const maxQty = Math.max(1, event.availableTickets);
+  const maxQty = Math.max(0, event.availableTickets);
+  const soldOut = maxQty < 1;
 
   const selectedCoupon = appliedCoupon;
   const subtotal = quantity * event.ticketPrice;
@@ -53,7 +54,7 @@ export function BookingModal({
     : 0;
   const total = subtotal - discountAmount;
 
-  const qtyInvalid = quantity < 1 || quantity > maxQty;
+  const qtyInvalid = soldOut || quantity < 1 || quantity > maxQty;
   const userInvalid = isAdmin && (!adminUserId || Number(adminUserId) < 1);
 
   const handleApplyCoupon = async () => {
@@ -224,11 +225,15 @@ export function BookingModal({
                     <Plus className="h-4 w-4" />
                   </button>
                 </div>
-                {qtyInvalid && (
+                {soldOut ? (
+                  <p className="mt-1 text-xs" style={{ color: 'var(--danger)' }}>
+                    Sự kiện đã hết vé
+                  </p>
+                ) : qtyInvalid ? (
                   <p className="mt-1 text-xs" style={{ color: 'var(--danger)' }}>
                     Tối đa {maxQty} vé
                   </p>
-                )}
+                ) : null}
               </div>
 
               {/* Coupon Input */}

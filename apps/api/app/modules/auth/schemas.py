@@ -1,15 +1,20 @@
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
+
+
+StrippedFullName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+StrippedPhone = Annotated[str, StringConstraints(strip_whitespace=True, max_length=30)]
 
 
 class RegisterRequest(BaseModel):
-    fullName: str = Field(min_length=2, max_length=120)
-    email: str = Field(min_length=5, max_length=160)
-    phone: str | None = Field(default=None, max_length=30)
+    fullName: StrippedFullName
+    email: EmailStr = Field(max_length=160)
+    phone: StrippedPhone | None = None
     password: str = Field(min_length=6, max_length=128)
 
 
 class LoginRequest(BaseModel):
-    email: str = Field(min_length=3, max_length=160)
+    email: EmailStr = Field(max_length=160)
     password: str = Field(min_length=1, max_length=128)
 
 

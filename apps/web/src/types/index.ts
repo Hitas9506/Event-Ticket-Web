@@ -56,6 +56,26 @@ export interface Payment {
   amount: number;
   payment_method: 'VIETQR' | 'VNPAY' | 'MOMO' | 'ZALOPAY' | 'CASH' | 'FREE';
   status: PaymentStatus;
+  provider_tx_id?: string | null;
+  user_reported_transfer_at?: string | null;
+}
+
+export interface PaymentAnomaly {
+  id: number;
+  payment_id?: number | null;
+  booking_id?: number | null;
+  user_id?: number | null;
+  provider_tx_id?: string | null;
+  amount: number;
+  webhook_status: string;
+  payment_status_at_time: string;
+  booking_status_at_time?: string | null;
+  reason: string;
+  resolved: boolean;
+  resolved_by?: number | null;
+  resolved_at?: string | null;
+  resolution_note?: string | null;
+  created_at: string;
 }
 
 export type BookingStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'EXPIRED';

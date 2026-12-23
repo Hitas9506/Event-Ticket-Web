@@ -6,7 +6,9 @@ import type {
   EventFormPayload,
   EventItem,
   Payment,
+  PaymentAnomaly,
   PaymentStatus,
+  User,
   Venue,
 } from '../types';
 import { MOCK_COUPONS, MOCK_EVENTS, MOCK_VENUES } from './mockData';
@@ -76,6 +78,11 @@ export function isDemoMode(): boolean {
   return demoModeFlag;
 }
 
+let unauthorizedHandler: (() => void) | null = null;
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
 async function apiFetch<T>(method: string, path: string, body?: unknown): Promise<T> {
   const session = getSession();
   const headers: Record<string, string> = {
@@ -92,6 +99,9 @@ async function apiFetch<T>(method: string, path: string, body?: unknown): Promis
   });
 
   if (!res.ok) {
+    if (res.status === 401 && unauthorizedHandler && path !== '/api/auth/login' && path !== '/api/auth/register') {
+      unauthorizedHandler();
+    }
     let message = `Yêu cầu thất bại (${res.status})`;
     try {
       const data = await res.json();
@@ -155,31 +165,15 @@ export async function fetchPaymentQrApi(paymentId: number): Promise<string> {
   return URL.createObjectURL(blob);
 }
 
+export async function fetchMeApi(): Promise<User> {
+  return await apiFetch<User>('GET', '/api/auth/me');
+}
+
 export async function loginApi(email: string, password: string): Promise<AuthSession> {
-  try {
-    const data = await apiFetch<AuthSession>('POST', '/api/auth/login', { email, password });
-    demoModeFlag = false;
-    saveSession(data);
-    return data;
-  } catch (err) {
-    // If backend is unreachable (network error), allow demo login
-    if (err instanceof TypeError || demoModeFlag) {
-      demoModeFlag = true;
-      const isAdmin = email.toLowerCase() === 'admin@eventticketing.local';
-      const session: AuthSession = {
-        accessToken: 'demo-token-' + Date.now(),
-        user: {
-          id: isAdmin ? 1 : 2,
-          fullName: isAdmin ? 'Quản trị viên' : email.split('@')[0] || 'Khách hàng',
-          email,
-          role: isAdmin ? 'ADMIN' : 'USER',
-        },
-      };
-      saveSession(session);
-      return session;
-    }
-    throw err;
-  }
+  const data = await apiFetch<AuthSession>('POST', '/api/auth/login', { email, password });
+  demoModeFlag = false;
+  saveSession(data);
+  return data;
 }
 
 export async function registerApi(payload: {
@@ -188,39 +182,15 @@ export async function registerApi(payload: {
   phone: string | null;
   password: string;
 }): Promise<AuthSession> {
-  try {
-    const data = await apiFetch<AuthSession>('POST', '/api/auth/register', payload);
-    demoModeFlag = false;
-    saveSession(data);
-    return data;
-  } catch (err) {
-    if (err instanceof TypeError || demoModeFlag) {
-      demoModeFlag = true;
-      const session: AuthSession = {
-        accessToken: 'demo-token-' + Date.now(),
-        user: {
-          id: Math.floor(10 + Math.random() * 90),
-          fullName: payload.fullName,
-          email: payload.email,
-          phone: payload.phone,
-          role: 'USER',
-        },
-      };
-      saveSession(session);
-      return session;
-    }
-    throw err;
-  }
+  const data = await apiFetch<AuthSession>('POST', '/api/auth/register', payload);
+  demoModeFlag = false;
+  saveSession(data);
+  return data;
 }
 
 export async function createBookingApi(payload: CreateBookingPayload): Promise<Booking> {
   if (!demoModeFlag) {
-    try {
-      return await apiFetch<Booking>('POST', '/api/bookings', payload);
-    } catch (err) {
-      if (!(err instanceof TypeError)) throw err;
-      demoModeFlag = true;
-    }
+    return await apiFetch<Booking>('POST', '/api/bookings', payload);
   }
 
   const store = loadDemoStore();
@@ -239,13 +209,14 @@ export async function createBookingApi(payload: CreateBookingPayload): Promise<B
 
   const bookingId = store.nextBookingId++;
   const paymentId = store.nextPaymentId++;
+  const isFree = total === 0;
   const payment: Payment = {
     id: paymentId,
     booking_id: bookingId,
     user_id: payload.userId,
     amount: total,
-    payment_method: 'VIETQR',
-    status: 'PENDING',
+    payment_method: isFree ? 'FREE' : 'VIETQR',
+    status: isFree ? 'SUCCESS' : 'PENDING',
   };
   const booking: Booking = {
     id: bookingId,
@@ -254,7 +225,7 @@ export async function createBookingApi(payload: CreateBookingPayload): Promise<B
     quantity: payload.quantity,
     totalAmount: total,
     couponId: payload.couponId,
-    status: 'PENDING',
+    status: isFree ? 'CONFIRMED' : 'PENDING',
     createdAt: new Date().toISOString(),
     payment,
   };
@@ -266,24 +237,52 @@ export async function createBookingApi(payload: CreateBookingPayload): Promise<B
 
 export async function fetchMyBookingsApi(userId: number): Promise<Booking[]> {
   if (!demoModeFlag) {
-    try {
-      return await apiFetch<Booking[]>('GET', `/api/bookings?userId=${userId}`);
-    } catch {
-      // fallback
-    }
+    return await apiFetch<Booking[]>('GET', `/api/bookings?userId=${userId}`);
   }
   const store = loadDemoStore();
   return store.bookings.filter((b) => b.userId === userId);
 }
 
+export async function fetchAdminBookingsApi(statusFilter?: string): Promise<Booking[]> {
+  if (!demoModeFlag) {
+    const qs = statusFilter && statusFilter !== 'ALL' ? `?status=${encodeURIComponent(statusFilter)}` : '';
+    return await apiFetch<Booking[]>('GET', `/api/bookings${qs}`);
+  }
+  const store = loadDemoStore();
+  if (!statusFilter || statusFilter === 'ALL') return store.bookings;
+  return store.bookings.filter((b) => b.status === statusFilter);
+}
+
+export async function approveBookingApi(bookingId: number): Promise<Booking> {
+  if (!demoModeFlag) {
+    return await apiFetch<Booking>('POST', `/api/bookings/${bookingId}/approve`);
+  }
+  const store = loadDemoStore();
+  const booking = store.bookings.find((b) => b.id === bookingId);
+  if (!booking) throw new Error('Không tìm thấy đơn đặt vé');
+  booking.status = 'CONFIRMED';
+  saveDemoStore(store);
+  return booking;
+}
+
+export async function rejectBookingApi(bookingId: number): Promise<Booking> {
+  if (!demoModeFlag) {
+    return await apiFetch<Booking>('POST', `/api/bookings/${bookingId}/reject`);
+  }
+  const store = loadDemoStore();
+  const booking = store.bookings.find((b) => b.id === bookingId);
+  if (!booking) throw new Error('Không tìm thấy đơn đặt vé');
+  booking.status = 'CANCELLED';
+  const ev = store.events.find((e) => e.id === booking.eventId);
+  if (ev) ev.availableTickets = Math.min(ev.totalTickets, ev.availableTickets + booking.quantity);
+  saveDemoStore(store);
+  return booking;
+}
+
 export async function cancelBookingApi(bookingId: number): Promise<void> {
   if (!demoModeFlag) {
-    try {
-      await apiFetch<Booking>('PUT', `/api/bookings/${bookingId}`, { status: 'CANCELLED' });
-      return;
-    } catch (err) {
-      if (!(err instanceof TypeError)) throw err;
-    }
+    await apiFetch<Booking>('PUT', `/api/bookings/${bookingId}`, { status: 'CANCELLED' });
+    return;
   }
   const store = loadDemoStore();
   const booking = store.bookings.find((b) => b.id === bookingId);
@@ -298,11 +297,7 @@ export async function cancelBookingApi(bookingId: number): Promise<void> {
 
 export async function fetchPaymentApi(paymentId: number): Promise<Payment> {
   if (!demoModeFlag) {
-    try {
-      return await apiFetch<Payment>('GET', `/api/payments/${paymentId}`);
-    } catch {
-      // fallback
-    }
+    return await apiFetch<Payment>('GET', `/api/payments/${paymentId}`);
   }
   const store = loadDemoStore();
   const payment = store.payments.find((p) => p.id === paymentId);
@@ -310,16 +305,24 @@ export async function fetchPaymentApi(paymentId: number): Promise<Payment> {
   return payment;
 }
 
-export async function simulatePaymentWebhookApi(
+export async function reportTransferApi(paymentId: number): Promise<Payment> {
+  if (!demoModeFlag) {
+    return await apiFetch<Payment>('POST', `/api/payments/${paymentId}/report-transfer`);
+  }
+  const store = loadDemoStore();
+  const payment = store.payments.find((p) => p.id === paymentId);
+  if (!payment) throw new Error('Không tìm thấy hóa đơn');
+  payment.user_reported_transfer_at = new Date().toISOString();
+  saveDemoStore(store);
+  return payment;
+}
+
+export async function simulatePaymentApi(
   paymentId: number,
   status: PaymentStatus
 ): Promise<Payment> {
   if (!demoModeFlag) {
-    try {
-      return await apiFetch<Payment>('POST', `/api/payments/${paymentId}/webhook`, { status });
-    } catch (err) {
-      if (!(err instanceof TypeError)) throw err;
-    }
+    return await apiFetch<Payment>('POST', `/api/payments/${paymentId}/simulate`, { status });
   }
   const store = loadDemoStore();
   const payment = store.payments.find((p) => p.id === paymentId);
@@ -328,20 +331,31 @@ export async function simulatePaymentWebhookApi(
   const booking = store.bookings.find((b) => b.id === payment.booking_id);
   if (booking) {
     booking.payment = payment;
-    if (status === 'SUCCESS') booking.status = 'CONFIRMED';
+    if (status === 'FAILED') {
+      booking.status = 'CANCELLED';
+      const ev = store.events.find((e) => e.id === booking.eventId);
+      if (ev) ev.availableTickets = Math.min(ev.totalTickets, ev.availableTickets + booking.quantity);
+    }
   }
   saveDemoStore(store);
   return payment;
 }
 
+export async function fetchPaymentAnomaliesApi(): Promise<PaymentAnomaly[]> {
+  if (!demoModeFlag) {
+    return await apiFetch<PaymentAnomaly[]>('GET', '/api/payments/anomalies');
+  }
+  return [];
+}
+
+export async function resolvePaymentAnomalyApi(anomalyId: number, note: string): Promise<PaymentAnomaly> {
+  return await apiFetch<PaymentAnomaly>('POST', `/api/payments/anomalies/${anomalyId}/resolve`, { note });
+}
+
 export async function saveEventApi(id: number | null, payload: EventFormPayload): Promise<EventItem> {
   if (!demoModeFlag) {
-    try {
-      if (id) return await apiFetch<EventItem>('PUT', `/api/events/${id}`, payload);
-      return await apiFetch<EventItem>('POST', '/api/events', payload);
-    } catch (err) {
-      if (!(err instanceof TypeError)) throw err;
-    }
+    if (id) return await apiFetch<EventItem>('PUT', `/api/events/${id}`, payload);
+    return await apiFetch<EventItem>('POST', '/api/events', payload);
   }
   const store = loadDemoStore();
   if (id) {

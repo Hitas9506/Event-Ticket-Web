@@ -1,7 +1,7 @@
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
@@ -30,9 +30,13 @@ def _validate_venue_and_capacity(db: Session, venue_id: int | None, total_ticket
 
 
 @router.get("", response_model=list[EventOut])
-def list_events(db: Annotated[Session, Depends(get_db)]):
+def list_events(
+    db: Annotated[Session, Depends(get_db)],
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+):
     expire_stale_bookings(db)
-    rows = db.scalars(select(Event).order_by(Event.id)).all()
+    rows = db.scalars(select(Event).order_by(Event.id).offset(offset).limit(limit)).all()
     return [EventOut.model_validate(r) for r in rows]
 
 

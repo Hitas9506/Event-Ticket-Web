@@ -2,8 +2,9 @@ import asyncio
 from contextlib import asynccontextmanager, suppress
 import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
@@ -32,6 +33,16 @@ async def _expire_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    cfg = get_settings()
+    masked_acc = f"***{cfg.vietqr_account_no[-4:]}" if len(cfg.vietqr_account_no) >= 4 else "***"
+    logging.getLogger(__name__).info(
+        "Starting EventBooking API env=%s vietqr_bin=%s vietqr_acc=%s expire_min=%s pending_limit=%s",
+        cfg.environment,
+        cfg.vietqr_bank_bin,
+        masked_acc,
+        cfg.booking_expire_minutes,
+        cfg.max_pending_bookings_per_user,
+    )
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
         seed_if_empty(db)
@@ -61,6 +72,19 @@ app.add_middleware(
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/health/ready")
+def health_ready():
+    try:
+        with SessionLocal() as db:
+            db.execute(text("SELECT 1"))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database unavailable",
+        ) from exc
+    return {"status": "ready"}
 
 
 app.include_router(auth_router, prefix="/api")

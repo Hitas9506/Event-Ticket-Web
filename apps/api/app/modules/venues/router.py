@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -14,8 +14,12 @@ router = APIRouter(prefix="/venues", tags=["venues"])
 
 
 @router.get("", response_model=list[VenueOut])
-def list_venues(db: Annotated[Session, Depends(get_db)]):
-    rows = db.scalars(select(Venue).order_by(Venue.id)).all()
+def list_venues(
+    db: Annotated[Session, Depends(get_db)],
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+):
+    rows = db.scalars(select(Venue).order_by(Venue.id).offset(offset).limit(limit)).all()
     return [VenueOut.model_validate(r) for r in rows]
 
 

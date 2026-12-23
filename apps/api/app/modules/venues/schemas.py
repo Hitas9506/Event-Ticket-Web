@@ -1,12 +1,13 @@
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 
 class VenueIn(BaseModel):
-    name: str = Field(min_length=2, max_length=200)
-    city: str | None = Field(default=None, max_length=100)
-    address: str | None = Field(default=None, max_length=255)
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=200)]
+    city: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = None
+    address: Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] | None = None
     capacity: int | None = Field(default=None, ge=1)
-    imageUrl: str | None = Field(default=None, max_length=500)
+    imageUrl: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
 
 
 class VenueOut(BaseModel):

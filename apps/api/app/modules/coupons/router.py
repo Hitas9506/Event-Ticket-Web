@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -15,8 +16,12 @@ router = APIRouter(prefix="/coupons", tags=["coupons"])
 
 
 @router.get("", response_model=list[CouponOut], dependencies=[Depends(require_admin)])
-def list_coupons(db: Annotated[Session, Depends(get_db)]):
-    rows = db.scalars(select(Coupon).order_by(Coupon.id)).all()
+def list_coupons(
+    db: Annotated[Session, Depends(get_db)],
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+):
+    rows = db.scalars(select(Coupon).order_by(Coupon.id).offset(offset).limit(limit)).all()
     return [CouponOut.model_validate(r) for r in rows]
 
 
@@ -44,7 +49,11 @@ def create_coupon(payload: CouponIn, db: Annotated[Session, Depends(get_db)]):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Mã giảm giá đã tồn tại")
     coupon = Coupon(code=code, discount_percent=payload.discountPercent, active=payload.active)
     db.add(coupon)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Mã giảm giá đã tồn tại") from exc
     db.refresh(coupon)
     return CouponOut.model_validate(coupon)
 

@@ -15,12 +15,17 @@ interface AdminEventModalProps {
 
 function toInputDateTime(iso: string | null | undefined): string {
   if (!iso) return '';
-  return String(iso).replace(' ', 'T').slice(0, 16);
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function toMysqlDateTime(val: string): string | null {
+function toIsoUtcDateTime(val: string): string | null {
   if (!val) return null;
-  return val.replace('T', ' ') + ':00';
+  const date = new Date(val);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString();
 }
 
 export function AdminEventModal({
@@ -79,8 +84,8 @@ export function AdminEventModal({
       ticketPrice: Number(ticketPrice) || 0,
       venueId: venueId ? Number(venueId) : null,
       location: location.trim(),
-      startAt: toMysqlDateTime(startAt),
-      endAt: toMysqlDateTime(endAt),
+      startAt: toIsoUtcDateTime(startAt),
+      endAt: toIsoUtcDateTime(endAt),
       totalTickets: Number(totalTickets) || 100,
       status,
       description: description.trim(),

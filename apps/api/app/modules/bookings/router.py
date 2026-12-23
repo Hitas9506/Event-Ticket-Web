@@ -21,6 +21,8 @@ def list_bookings(
     userId: int | None = Query(default=None),
     eventId: int | None = Query(default=None),
     booking_status: str | None = Query(default=None, alias="status"),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
 ):
     service.expire_stale_bookings(db, event_id=eventId)
 
@@ -35,8 +37,8 @@ def list_bookings(
     if booking_status is not None:
         stmt = stmt.where(Booking.status == booking_status)
 
-    rows = db.scalars(stmt).all()
-    return [service._attach_payment(db, r) for r in rows]
+    rows = db.scalars(stmt.offset(offset).limit(limit)).all()
+    return service._attach_payments_bulk(db, rows)
 
 
 @router.get("/{booking_id}", response_model=BookingOut)
